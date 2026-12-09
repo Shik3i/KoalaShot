@@ -164,7 +164,7 @@ jobs:
           if-no-files-found: error
 
       - name: Create GitHub Release draft
-        uses: softprops/action-gh-release@c12583777ecdfd3be55c69cf75464299dc01057e # v3
+        uses: softprops/action-gh-release@6078ae6d65ada3719307dac387f99d2e809e103d # v3
         with:
           files: |
             dist/koalashot-chrome-${{ steps.version.outputs.VERSION }}.zip
