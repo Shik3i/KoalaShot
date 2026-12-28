@@ -18,6 +18,7 @@ let initializing = true;
 let phase = "idle";
 let activeController = null;
 let lastCapturedResult = null;
+let resultVisible = false;
 let previewUrl = null;
 let settingsRevision = 0;
 let pendingSettings = 0;
@@ -38,18 +39,25 @@ function setStatus(message, progress = null) {
 }
 
 function setPhase(value) {
+  const previous = phase;
   phase = value;
   const busy = value !== "idle" || initializing;
   for (const id of ["copy-button", "save-button", "edit-button", "copy-result-button", "save-result-button", "edit-result-button", "capture-again-button", "capture-internal-button", "capture-visible-button"]) $(id).disabled = busy;
   captureTarget.disabled = busy;
   $("cancel-button").hidden = value !== "capturing";
   $("progress-track").hidden = value !== "capturing";
-  $("capture-actions").hidden = Boolean(lastCapturedResult);
-  $("capture-area-help").hidden = Boolean(lastCapturedResult);
-  $("result-card").hidden = !lastCapturedResult;
-  document.querySelector(".keep-open").hidden = Boolean(lastCapturedResult) && value !== "capturing";
+  $("capture-actions").hidden = resultVisible;
+  $("capture-area-help").hidden = resultVisible;
+  $("result-card").hidden = !resultVisible;
+  document.querySelector(".keep-open").hidden = resultVisible && value !== "capturing";
   document.body.dataset.phase = value;
   if (value === "idle") progressBar.style.width = "0";
+  // Returning to idle re-enables the action group; keep keyboard focus inside
+  // the group the user is about to use instead of dropping it to <body>.
+  if (value === "idle" && previous !== "idle" && !initializing) {
+    const primary = resultVisible ? $("edit-result-button") : $("edit-button");
+    if (primary && !primary.disabled && !primary.hidden) primary.focus();
+  }
 }
 
 function showResult(result) {
@@ -57,6 +65,7 @@ function showResult(result) {
   previewUrl = URL.createObjectURL(result.blob);
   preview.src = previewUrl;
   lastCapturedResult = result;
+  resultVisible = true;
   if (oldUrl) URL.revokeObjectURL(oldUrl);
   $("result-meta").textContent = t("ui_capture_metadata", { width: result.width, height: result.height, size: (result.blob.size / 1024 / 1024).toFixed(2) });
   $("result-label").textContent = result.captureTarget === "visible" ? t("ui_visible_area_captured") : t("ui_completed_capture");
@@ -86,9 +95,9 @@ async function deliver(mode, result) {
   }
 }
 
-async function runCapture(mode) {
+async function runCapture(mode, targetOverride = null) {
   if (phase !== "idle" || initializing) return;
-  const target = captureTarget.value;
+  const target = targetOverride || captureTarget.value;
   lastMode = mode;
   $("capture-visible-button").hidden = true;
   activeController = new AbortController();
@@ -117,6 +126,7 @@ async function runCapture(mode) {
     const cancelled = error?.code === "cancelled" || controller.signal.aborted;
     const protectedPage = ["protected-page", "no-active-tab", "private-window"].includes(error?.code);
     $("capture-visible-button").hidden = captured || cancelled || protectedPage || target === "visible";
+    if (!captured && lastCapturedResult) resultVisible = true;
     setStatus(cancelled ? t("ui_capture_cancelled_the_page_was_restored")
       : captured ? t(mode === "edit" ? "ui_editor_open_failed" : "ui_export_failed", { detail: errorMessage(error) })
         : t("ui_capture_failed_value1_value2", { value1: errorMessage(error), value2: lastCapturedResult ? t("ui_previous_available") : "" }));
@@ -139,18 +149,17 @@ for (const mode of ["copy", "save", "edit"]) {
   $(`${mode}-result-button`).addEventListener("click", () => void useResult(mode));
 }
 $("capture-again-button").addEventListener("click", () => {
-  $("capture-actions").hidden = false;
-  $("capture-area-help").hidden = false;
+  if (phase !== "idle" || initializing) return;
+  resultVisible = false;
+  setPhase("idle");
   $("edit-button").focus();
   setStatus(t("ui_choose_how_to_use_your_next_capture_the_previous_png_stays_available"));
 });
 $("cancel-button").addEventListener("click", () => activeController?.abort());
+// Recovery buttons are a one-off retry: they use an explicit target override
+// and must not change the saved "Capture area" preference.
 for (const target of ["visible", "internal"]) {
-  $(`capture-${target}-button`).addEventListener("click", () => {
-    captureTarget.value = target;
-    captureTarget.dispatchEvent(new Event("change", { bubbles: true }));
-    void runCapture(lastMode);
-  });
+  $(`capture-${target}-button`).addEventListener("click", () => void runCapture(lastMode, target));
 }
 captureTarget.addEventListener("change", () => {
   updateAreaHelp();

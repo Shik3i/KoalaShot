@@ -270,6 +270,7 @@
   "ui_duplicate_annotation": "Duplicate annotation",
   "ui_create_marker": "Create marker",
   "ui_the_editor_supports_at_most_5000_annotations_export_or_remove_some_annotations_first": "The editor supports at most 5000 annotations. Export or remove some annotations first.",
+  "ui_invalid_annotation_resize": "Invalid annotation resize.",
   "ui_selected_value1_value2_of_value3": "Selected {value1} {value2} of {value3}.",
   "ui_resize_annotation": "Resize annotation",
   "ui_move_annotation": "Move annotation",

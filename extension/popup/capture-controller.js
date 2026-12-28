@@ -263,12 +263,17 @@ async function captureFullPage(tab, { signal, onProgress, target = "page" }) {
     let growthWarning = false;
     let widthWarning = ready.documentWidth > viewportWidth + 1;
     let positions = generateCapturePositions(targetHeight, viewportHeight);
-    let index = 0;
+    // CSS pixels covered by captured sections. The next section is the first
+    // position whose bottom extends beyond this, so late page growth only adds
+    // the new sections instead of re-capturing the whole page.
+    let coveredBottom = 0;
     let lastCaptureAt = 0;
 
-    while (index < positions.length) {
+    for (;;) {
       ensureNotCancelled(signal);
       if (Date.now() > deadline) throw new CaptureError(t("ui_capture_exceeded_five_minutes_try_a_smaller_capture_area"), "capture-timeout");
+      const index = positions.findIndex((position) => position + viewportHeight > coveredBottom + 1);
+      if (index === -1) break;
       const isFinal = index === positions.length - 1;
       const requestedY = positions[index];
       await verifyCaptureTab(initialTab);
@@ -310,12 +315,6 @@ async function captureFullPage(tab, { signal, onProgress, target = "page" }) {
       targetHeight = Math.max(targetHeight, Math.max(viewportHeight, bounded.height));
       stitcher.updateDocumentHeight(scrolled.documentHeight);
 
-      const boundedFinalY = Math.max(0, targetHeight - viewportHeight);
-      if (isFinal && boundedFinalY > scrolled.actualY + 1) {
-        positions = generateCapturePositions(targetHeight, viewportHeight);
-        continue;
-      }
-
       const elapsedSincePrevious = Date.now() - lastCaptureAt;
       if (lastCaptureAt > 0 && elapsedSincePrevious < CAPTURE_INTERVAL_MS) {
         await wait(CAPTURE_INTERVAL_MS - elapsedSincePrevious);
@@ -343,7 +342,7 @@ async function captureFullPage(tab, { signal, onProgress, target = "page" }) {
       await stitcher.add(dataUrl, scrolled.actualY);
       ensureNotCancelled(signal);
       lastCaptureAt = Date.now();
-      index += 1;
+      coveredBottom = Math.max(coveredBottom, scrolled.actualY + viewportHeight);
 
       const nextPositions = generateCapturePositions(targetHeight, viewportHeight);
       if (nextPositions.length !== positions.length || nextPositions.at(-1) !== positions.at(-1)) {

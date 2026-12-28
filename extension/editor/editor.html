@@ -10,6 +10,7 @@
   </head>
   <body>
     <header class="editor-header">
+      <h1 class="visually-hidden" data-i18n="ui_koalashot_editor">KoalaShot Editor</h1>
       <div class="identity-block">
         <span class="brand" aria-label="KoalaShot Editor" data-i18n-aria-label="ui_koalashot_editor">
           <img src="../icons/icon-32.png" alt="" width="30" height="30">
@@ -82,8 +83,8 @@
 
         <section class="stage-panel" aria-label="Screenshot workspace" data-i18n-aria-label="ui_screenshot_workspace">
           <p id="capture-warning" class="capture-warning" role="status" hidden></p>
-          <div id="loading-state" class="message-card" role="status" aria-live="polite"><h1 data-i18n="ui_loading_screenshot">Loading screenshot…</h1><p data-i18n="ui_the_temporary_local_capture_is_being_opened">The temporary local capture is being opened.</p></div>
-          <div id="error-state" class="message-card" hidden><h1 data-i18n="ui_screenshot_unavailable">Screenshot unavailable</h1><p id="error-message" data-i18n="ui_this_temporary_capture_may_have_expired">This temporary capture may have expired.</p><button id="recover-original-button" class="button button-secondary" type="button" hidden title="Open an unedited copy of the original. This copy has no annotations or redactions." data-i18n="ui_open_unedited_original_as_a_new_copy" data-i18n-title="ui_open_an_unedited_copy_of_the_original_this_copy_has_no_annotations_or_redactions">Open unedited original as a new copy</button><p class="recovery-help" data-i18n="ui_for_a_new_screenshot_open_koalashot_from_the_browser_toolbar_on_the_page_you_want_to_">For a new screenshot, open KoalaShot from the browser toolbar on the page you want to capture.</p></div>
+          <div id="loading-state" class="message-card" role="status" aria-live="polite"><h2 data-i18n="ui_loading_screenshot">Loading screenshot…</h2><p data-i18n="ui_the_temporary_local_capture_is_being_opened">The temporary local capture is being opened.</p></div>
+          <div id="error-state" class="message-card" hidden><h2 data-i18n="ui_screenshot_unavailable">Screenshot unavailable</h2><p id="error-message" data-i18n="ui_this_temporary_capture_may_have_expired">This temporary capture may have expired.</p><button id="recover-original-button" class="button button-secondary" type="button" hidden title="Open an unedited copy of the original. This copy has no annotations or redactions." data-i18n="ui_open_unedited_original_as_a_new_copy" data-i18n-title="ui_open_an_unedited_copy_of_the_original_this_copy_has_no_annotations_or_redactions">Open unedited original as a new copy</button><p class="recovery-help" data-i18n="ui_for_a_new_screenshot_open_koalashot_from_the_browser_toolbar_on_the_page_you_want_to_">For a new screenshot, open KoalaShot from the browser toolbar on the page you want to capture.</p></div>
           <div id="stage-wrap" class="stage-wrap" hidden>
             <div id="stage-scroll" class="stage-scroll" tabindex="0" aria-label="Scrollable screenshot canvas" title="Scroll to view the screenshot. Use Fit to fit its width in the editor." data-i18n-title="ui_scroll_to_view_the_screenshot_use_fit_to_fit_its_width_in_the_editor" data-i18n-aria-label="ui_scrollable_screenshot_canvas">
               <div id="stage" class="stage"><img id="capture-image" alt="Original screenshot" data-i18n-alt="ui_original_screenshot"><div id="image-spacer" aria-hidden="true"></div></div>

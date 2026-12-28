@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createAnnotation } from "../../extension/editor/annotation-model.js";
 import { drawAnnotation } from "../../extension/editor/geometry.js";
 import { makeEditedFilename } from "../../extension/common/filename.js";
-import { renderEditorResultBlob } from "../../extension/editor/editor-export.js";
+import { normalizeCropToImage, renderEditorResultBlob } from "../../extension/editor/editor-export.js";
 
 test("edited filenames retain the safe original base", () => {
   assert.equal(makeEditedFilename("KoalaShot_example.com_2026-08-12_09-42-18.png"), "KoalaShot_example.com_2026-08-12_09-42-18_edited.png");
@@ -83,4 +83,12 @@ test("canonical export crops the immutable image before applying annotations", a
     globalThis.document = originalDocument;
     globalThis.createImageBitmap = originalCreateImageBitmap;
   }
+});
+
+
+test("crop readouts use the same edge rounding as the export", () => {
+  const normalized = normalizeCropToImage({ x: 10.5, y: 10.5, width: 100.5, height: 50.5 }, 400, 300);
+  assert.deepEqual(normalized, { x: 11, y: 11, width: 100, height: 50 });
+  // The old readout rounded width/height directly (101 x 51) and disagreed with the PNG.
+  assert.notDeepEqual([Math.round(100.5), Math.round(50.5)], [normalized.width, normalized.height]);
 });

@@ -26,7 +26,7 @@ function releaseImage(image) {
   image?.close?.();
 }
 
-function normalizeCropToImage(crop, width, height) {
+export function normalizeCropToImage(crop, width, height) {
   if (!crop) {
     return { x: 0, y: 0, width, height };
   }

@@ -44,7 +44,10 @@ def validate_manifest(manifest, browser, read):
     asset(action.get("default_popup"))
     for size in ("16", "32", "48", "128"):
         require(asset(manifest.get("icons", {}).get(size)).startswith(b"\x89PNG\r\n\x1a\n"), f"invalid {size}px icon")
-    require(manifest.get("content_security_policy") == {"extension_pages": "script-src 'self'; object-src 'none'"}, "unexpected executable content policy")
+    require(manifest.get("content_security_policy") == {
+        "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; style-src 'self'; "
+                            "img-src 'self' blob: data:; connect-src 'self'; frame-src 'none'; base-uri 'none'"
+    }, "unexpected executable content policy")
     if browser == "chrome":
         require("browser_specific_settings" not in manifest, "Firefox settings must not ship in Chrome")
     else:

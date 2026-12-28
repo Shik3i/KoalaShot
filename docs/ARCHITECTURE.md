@@ -2,7 +2,7 @@
 
 ## Capture ownership
 
-The popup owns the capture session. It obtains the active tab, optionally requests `clipboardWrite` before capture, injects `content/capture-page.js` with `scripting.executeScript`, and opens a long-lived runtime Port named with a cryptographically secure session ID. There is deliberately no background service worker. The popup persists a `page` or `internal` target setting; `page` is the default.
+The popup owns the capture session. It obtains the active tab, optionally requests `clipboardWrite` before capture, injects `content/capture-page.js` with `scripting.executeScript`, and opens a long-lived runtime Port named with a cryptographically secure session ID. There is deliberately no background service worker. The popup persists a `page`, `internal`, or `visible` target setting; `page` is the default. One-off retry buttons pass an explicit target and never rewrite the stored preference.
 
 ## Content-script protocol
 
@@ -10,7 +10,7 @@ The content script validates the session ID, Port name, message type, and scroll
 
 ## Stitching
 
-The popup calls `captureVisibleTab` only after verifying the same window, tab, URL, and screen viewport are still active. The first decoded PNG establishes scale from actual bitmap dimensions divided by the screen viewport. In internal mode, the content script returns a stable, fully visible capture rectangle and the stitcher crops that rectangle from every full viewport bitmap before placing it at the selected root's actual scroll position. The target height may grow by at most 25% from the initial measurement. Canvas allocation is checked against raw-memory, pixel, and dimension limits.
+The popup calls `captureVisibleTab` only after verifying the same window, tab, URL, and screen viewport are still active. The first decoded PNG establishes scale from actual bitmap dimensions divided by the screen viewport. In internal mode, the content script returns a stable, fully visible capture rectangle and the stitcher crops that rectangle from every full viewport bitmap before placing it at the selected root's actual scroll position. The target height may grow by at most 25% from the initial measurement. The canvas is allocated at the current target height and enlarged on demand when the page grows; every allocation is checked against raw-memory, pixel, and dimension limits. The scrollbar gutter is measured before capture styles hide the scrollbar, and capture styles are applied through constructable style sheets where the browser supports them, so a strict page `style-src` cannot block them.
 
 ## Clipboard and save
 

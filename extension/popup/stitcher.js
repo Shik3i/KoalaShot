@@ -156,6 +156,13 @@ export class PngStitcher {
     return bounded;
   }
 
+  canvasLimitProblem(width, height) {
+    const bytes = estimateRawMemory(width, height);
+    return width > MAX_CANVAS_WIDTH || height > MAX_CANVAS_HEIGHT
+      || width * height > MAX_CANVAS_PIXELS
+      || bytes * 2 > MAX_RAW_CANVAS_BYTES;
+  }
+
   ensureCanvas(bitmap) {
     if (this.canvas) {
       return;
@@ -170,11 +177,10 @@ export class PngStitcher {
       || sourceX + width > bitmap.width || sourceY + height > bitmap.height) {
       throw new StitchingError(t("ui_the_browser_capture_did_not_contain_the_selected_area"), "capture-region-failed");
     }
-    const maximumHeight = cssToBitmapPixel(this.maxDocumentHeight, this.scaleY);
-    const bytes = estimateRawMemory(width, maximumHeight);
-    if (width > MAX_CANVAS_WIDTH || maximumHeight > MAX_CANVAS_HEIGHT
-      || width * maximumHeight > MAX_CANVAS_PIXELS
-      || bytes * 2 > MAX_RAW_CANVAS_BYTES) {
+    // Allocate only the height the page currently needs; late growth enlarges
+    // the canvas on demand instead of reserving 25% up front.
+    const canvasHeight = cssToBitmapPixel(this.targetDocumentHeight, this.scaleY);
+    if (this.canvasLimitProblem(width, canvasHeight)) {
       throw new StitchingError(t("ui_this_page_is_too_large_to_create_as_one_png_at_the_current_resolution"), "too-large");
     }
 
@@ -183,8 +189,8 @@ export class PngStitcher {
     try {
       canvas = document.createElement("canvas");
       canvas.width = width;
-      canvas.height = maximumHeight;
-      if (canvas.width !== width || canvas.height !== maximumHeight) {
+      canvas.height = canvasHeight;
+      if (canvas.width !== width || canvas.height !== canvasHeight) {
         throw new StitchingError(t("ui_this_page_is_too_large_to_create_as_one_png_at_the_current_resolution"), "too-large");
       }
       context = canvas.getContext("2d", { alpha: false });
@@ -198,7 +204,7 @@ export class PngStitcher {
       throw new StitchingError(t("ui_this_page_is_too_large_to_create_as_one_png_at_the_current_resolution"), "too-large");
     }
     context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, width, maximumHeight);
+    context.fillRect(0, 0, width, canvasHeight);
     this.canvas = canvas;
     this.context = context;
     this.lastBitmapWidth = bitmap.width;
@@ -208,6 +214,49 @@ export class PngStitcher {
     this.sourceHeight = height;
   }
 
+  growCanvas(requiredHeight) {
+    if (!this.canvas) {
+      return;
+    }
+    const desired = Math.max(
+      requiredHeight,
+      cssToBitmapPixel(this.targetDocumentHeight, this.scaleY),
+    );
+    if (desired <= this.canvas.height) {
+      return;
+    }
+    const width = this.canvas.width;
+    if (this.canvasLimitProblem(width, desired)) {
+      throw new StitchingError(t("ui_this_page_is_too_large_to_create_as_one_png_at_the_current_resolution"), "too-large");
+    }
+    let next;
+    let context;
+    try {
+      next = document.createElement("canvas");
+      next.width = width;
+      next.height = desired;
+      if (next.width !== width || next.height !== desired) {
+        throw new StitchingError(t("ui_this_page_is_too_large_to_create_as_one_png_at_the_current_resolution"), "too-large");
+      }
+      context = next.getContext("2d", { alpha: false });
+      if (!context) {
+        throw new StitchingError(t("ui_the_browser_could_not_allocate_an_image_canvas"), "canvas-failed");
+      }
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, width, desired);
+      context.drawImage(this.canvas, 0, 0);
+    } catch (error) {
+      if (error instanceof StitchingError) {
+        throw error;
+      }
+      throw new StitchingError(t("ui_this_page_is_too_large_to_create_as_one_png_at_the_current_resolution"), "too-large");
+    }
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+    this.canvas = next;
+    this.context = context;
+  }
+
   async add(dataUrl, scrollY) {
     const bitmap = await decodePngDataUrl(dataUrl);
     try {
@@ -215,6 +264,7 @@ export class PngStitcher {
       if (bitmap.width !== this.lastBitmapWidth || bitmap.height !== this.lastBitmapHeight) {
         throw new StitchingError(t("ui_the_browser_viewport_changed_during_capture"), "viewport-changed");
       }
+      this.growCanvas(cssToBitmapPixel(scrollY, this.scaleY) + this.sourceHeight);
       const placement = calculateSectionPlacement({
         scrollY,
         bitmapHeight: this.sourceHeight,

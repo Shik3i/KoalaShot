@@ -23,13 +23,21 @@ def fail(message: str) -> None:
     raise SystemExit(f"validate.py: error: {message}")
 
 
+def display(path: Path) -> str:
+    """Repository-relative path for messages, tolerating patched test roots."""
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
 def read_json(path: Path) -> dict:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        fail(f"invalid JSON in {path.relative_to(ROOT)}: {error}")
+        fail(f"invalid JSON in {display(path)}: {error}")
     if not isinstance(value, dict):
-        fail(f"manifest is not an object: {path.relative_to(ROOT)}")
+        fail(f"manifest is not an object: {display(path)}")
     return value
 
 
@@ -82,52 +90,93 @@ def validate_version_consistency() -> None:
 
 
 def validate_required_files() -> None:
+    # Every runtime module (shared/injected scripts, CSS, HTML routes) is
+    # required, so deleting one fails the local gate and not only the browser jobs.
     required = [
         EXTENSION / "popup" / "popup.html",
         EXTENSION / "popup" / "popup.css",
         EXTENSION / "popup" / "popup.js",
+        EXTENSION / "popup" / "capture-controller.js",
+        EXTENSION / "popup" / "stitcher.js",
         EXTENSION / "content" / "capture-page.js",
         EXTENSION / "editor" / "editor.html",
         EXTENSION / "editor" / "editor.css",
         EXTENSION / "editor" / "editor.js",
         EXTENSION / "editor" / "editor-export.js",
+        EXTENSION / "editor" / "annotation-model.js",
+        EXTENSION / "editor" / "geometry.js",
+        EXTENSION / "editor" / "history.js",
+        EXTENSION / "editor" / "resize.js",
         EXTENSION / "common" / "browser-api.js",
         EXTENSION / "common" / "clipboard.js",
         EXTENSION / "common" / "capture-store.js",
         EXTENSION / "common" / "filename.js",
+        EXTENSION / "common" / "locale.js",
+        EXTENSION / "common" / "i18n.js",
+        EXTENSION / "common" / "ui.js",
+        EXTENSION / "common" / "ui.css",
+        EXTENSION / "common" / "footer.css",
+        EXTENSION / "common" / "product-links.js",
+        EXTENSION / "common" / "settings.js",
+        EXTENSION / "common" / "constants.js",
+        EXTENSION / "common" / "async-queue.js",
+        EXTENSION / "common" / "protocol.js",
         EXTENSION / "_locales" / "en" / "messages.json",
         LANDING / "index.html",
         LANDING / "privacy" / "index.html",
         LANDING / "legal" / "index.html",
+        LANDING / "help" / "index.html",
+        LANDING / "404.html",
         LANDING / "version.json",
         LANDING / "_headers",
     ]
     required += [EXTENSION / "icons" / f"icon-{size}.png" for size in (16, 32, 48, 96, 128)]
-    missing = [str(path.relative_to(ROOT)) for path in required if not path.is_file()]
+    missing = [display(path) for path in required if not path.is_file()]
     if missing:
         fail(f"required files missing: {', '.join(missing)}")
+
+
+DOM_SINK = re.compile(
+    r"\.(?:innerHTML|outerHTML)\s*=[^=]|\binsertAdjacentHTML\s*\(|\bdocument\.write(?:ln)?\s*\(|\bsrcdoc\b|\.srcdoc\s*="
+)
+INLINE_HANDLER = re.compile(r"<[^>]*\s+on[a-z]+\s*=", re.IGNORECASE)
+JAVASCRIPT_URL = re.compile(r"(?:href|src|action)\s*=\s*[\"']\s*javascript:", re.IGNORECASE)
 
 
 def validate_source_policy() -> None:
     for path in sorted(EXTENSION.rglob("*.js")):
         text = path.read_text(encoding="utf-8")
         if re.search(r"\beval\s*\(|\bnew\s+Function\s*\(", text):
-            fail(f"dynamic code execution found in {path.relative_to(ROOT)}")
+            fail(f"dynamic code execution found in {display(path)}")
         if re.search(r"fetch\s*\(\s*[\"']https?://", text):
-            fail(f"remote fetch found in {path.relative_to(ROOT)}")
+            fail(f"remote fetch found in {display(path)}")
+        if DOM_SINK.search(text):
+            fail(f"DOM sink (innerHTML/insertAdjacentHTML/document.write/srcdoc) found in {display(path)}")
         nonempty = [line for line in text.splitlines() if line.strip()]
         if nonempty and len(nonempty) == 1 and len(nonempty[0]) > 500:
-            fail(f"unreadable single-line JavaScript found in {path.relative_to(ROOT)}")
+            fail(f"unreadable single-line JavaScript found in {display(path)}")
+    for path in sorted(EXTENSION.rglob("*.html")):
+        text = path.read_text(encoding="utf-8")
+        if INLINE_HANDLER.search(text):
+            fail(f"inline event handler found in {display(path)}")
+        if JAVASCRIPT_URL.search(text):
+            fail(f"javascript: URL found in {display(path)}")
     for path in sorted(LANDING.rglob("*.html")):
         text = path.read_text(encoding="utf-8")
         if re.search(r"<script[^>]+src=\s*[\"']https?://", text, re.IGNORECASE) or re.search(r"<link[^>]+rel=\s*[\"']stylesheet[\"'][^>]+href=\s*[\"']https?://", text, re.IGNORECASE):
-            fail(f"remote landing-page asset found in {path.relative_to(ROOT)}")
+            fail(f"remote landing-page asset found in {display(path)}")
         if "Content-Security-Policy" not in text:
-            fail(f"landing page is missing its document CSP in {path.relative_to(ROOT)}")
+            fail(f"landing page is missing its document CSP in {display(path)}")
+        if INLINE_HANDLER.search(text):
+            fail(f"inline event handler found in {display(path)}")
+        if JAVASCRIPT_URL.search(text):
+            fail(f"javascript: URL found in {display(path)}")
+        if DOM_SINK.search(text):
+            fail(f"DOM sink attribute found in {display(path)}")
     for path in sorted(LANDING.rglob("*.css")):
         text = path.read_text(encoding="utf-8")
         if re.search(r"url\(\s*[\"']?https?://", text, re.IGNORECASE):
-            fail(f"remote landing-page stylesheet asset found in {path.relative_to(ROOT)}")
+            fail(f"remote landing-page stylesheet asset found in {display(path)}")
 
 
 def validate_landing_version() -> None:

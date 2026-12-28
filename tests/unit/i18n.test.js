@@ -33,3 +33,14 @@ test("message parameters remain literal and can be reordered by a future transla
   assert.equal(t("ui_annotation_count_one", {count:1, selection:""}), "Annotation overlay. 1 annotation. ");
   assert.equal(t("ui_annotation_count_other", {count:2, selection:""}), "Annotation overlay. 2 annotations. ");
 });
+
+
+test("user-facing error text comes from the catalog, not English literals", () => {
+  for (const file of sources(extension)) {
+    if (!file.endsWith(".js") || file.endsWith("locale.js")) continue;
+    const source = readFileSync(file, "utf8");
+    assert.doesNotMatch(source, /new Error\(\s*["`][A-Z]/, `${file}: error text must use t()`);
+  }
+  const history = readFileSync(join(extension, "editor/history.js"), "utf8");
+  assert.match(history, /t\("ui_the_editor_supports_at_most_5000_annotations_export_or_remove_some_annotations_first"\)/);
+});

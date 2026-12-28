@@ -1,0 +1,9 @@
+{
+  "name": "koalashot-amo-linter",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Pinned addons-linter toolchain used by scripts/verify.mjs (kept out of the root lockfile because its transitive dev-only dependencies are flagged by npm audit).",
+  "devDependencies": {
+    "addons-linter": "10.18.0"
+  }
+}

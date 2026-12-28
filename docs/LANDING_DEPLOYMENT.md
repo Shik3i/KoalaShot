@@ -47,7 +47,7 @@ shot.koalastuff.net {
 }
 ```
 
-Apply the same security headers to error responses. Validate the Caddy configuration before reloading it. `_headers` is deployment metadata, not a substitute for configuring Caddy: add `Cache-Control: no-store` specifically for `/version.json` and appropriate MIME types. The canonical publisher details remain at [KoalaStuff's legal notice](https://koalastuff.net/legal).
+Apply the same security headers to error responses. Validate the Caddy configuration before reloading it. `_headers` is deployment metadata, not a substitute for configuring Caddy: add `Cache-Control: no-store` specifically for `/version.json` and appropriate MIME types. The canonical publisher details remain at [KoalaStuff's legal notice](https://koalastuff.net/legal). All footers link that central page on purpose while the local `/legal/` route stays available for the website itself; the central URL was verified reachable with HTTP 200 on 2026-12-28 and is asserted in the deployment probe.
 
 Serve `/version.json` with `Cache-Control: no-store`; ordinary assets use `public, max-age=86400`. Confirm correct MIME types for `.webp` and `.png`. The hero uses the optimized local WebP; Open Graph uses `assets/og-card.png`.
 
