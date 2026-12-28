@@ -15,8 +15,13 @@ if (versionTarget) {
           valid = url.protocol === "https:" && !url.username && !url.password && !url.port && (browser === "chrome"
             ? url.hostname === "chromewebstore.google.com" && /^\/detail\/[^/]+\/[a-p]{32}\/?$/.test(url.pathname)
             : url.hostname === "addons.mozilla.org" && /^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?firefox\/addon\/[^/]+\/?$/.test(url.pathname));
-        } catch { /* Missing listing. Keep the packaged availability state. */ }
-        if (!valid) continue;
+        } catch { /* Missing listing. */ }
+        if (!valid) {
+          // Runtime metadata is authoritative: hide links that a build baked in
+          // while the listing was configured, so a removed listing disappears.
+          for (const link of document.querySelectorAll(`[data-store="${browser}"]`)) link.hidden = true;
+          continue;
+        }
         url.search = ""; url.hash = "";
         for (const link of document.querySelectorAll(`[data-store="${browser}"]`)) {
           link.href = link.hasAttribute("data-review") ? `${url.href.replace(/\/$/, "")}/reviews${browser === "firefox" ? "/" : ""}` : url.href;
