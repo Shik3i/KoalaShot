@@ -37,7 +37,7 @@ Nachweis zu.
 | L11 | `reducePoints` liefert bei Mehrpunkt-Eingaben immer ≥2 Punkte; `pointerMove` prüft die Länge zusätzlich. | Unit-Test mit kollabierender Geste. |
 | L12 | Metadaten nutzen `normalizeCropToImage` (exportiert aus `editor-export.js`). | Unit-Test mit fraktionalem Crop. |
 | L13 | Overlay deckt nur das skalierte Bild (`layoutOverlay`), Sichtbarkeitsgrenzen aus Bild∩Bühne. | Browser-Regressions: Scrollleisten bedienbar, Klick neben Bild erzeugt keine Annotation. |
-| L14 | `pointerDown` ignoriert weitere Zeiger während einer laufenden Geste und `isPrimary === false`. | Browser-Regression mit zweitem Pointer. |
+| L14 | `pointerDown` ignoriert weitere Zeiger während einer laufenden Geste und `isPrimary === false`; `setPointerCapture`/`releasePointerCapture` werfen nicht mehr in synthetischen/beendeten Zeigern. | Browser-Regression mit zweitem Pointer (Strich beginnt am ersten Punkt). |
 | L15 | `validate.py` lehnt DOM-Sinks, Inline-Handler und `javascript:`-URLs ab. | Negativtests in `tests/archive_validation_test.py`. |
 | L16 | Pflichtdateilisten in `validate.py` und `build.py` enthalten alle Laufzeitmodule und HTML-Routen. | Negativtest: gelöschtes Modul bricht `npm run validate`. |
 | L17 | `addons-linter` 10.18.0 liegt in `tools/amo-linter` mit eigenem Lockfile (+Integrität) und wird von `verify.mjs` per `npm ci --prefix` genutzt. **Abweichung:** nicht als Root-`devDependency`, weil seine transitive Dev-Kette `npm audit` im Root-Gate rot macht; die Version ist exakt gepinnt. | `npm test` (Audit grün, AMO-Linter läuft). |
