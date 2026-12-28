@@ -1,4 +1,5 @@
 import { cloneAnnotations } from "./annotation-model.js";
+import { t } from "../common/i18n.js";
 
 function sameState(first, second) {
   return JSON.stringify(first) === JSON.stringify(second);
@@ -86,7 +87,7 @@ function freezeTree(value) {
   return value;
 }
 function snapshot(state, previous) {
-  if (!Array.isArray(state?.annotations) || state.annotations.length > 5000) throw new Error("The editor supports at most 5000 annotations.");
+  if (!Array.isArray(state?.annotations) || state.annotations.length > 5000) throw new Error(t("ui_the_editor_supports_at_most_5000_annotations_export_or_remove_some_annotations_first"));
   const prior = new Map(previous?.annotations.map(a => [a.id, a]) || []);
   const annotations = state.annotations.map(annotation => {
     if (owned.has(annotation)) return annotation;

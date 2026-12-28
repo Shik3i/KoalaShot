@@ -41,12 +41,10 @@ export function initializeUi() {
   document.addEventListener("pointerout", event => { if (owner && !owner.contains(event.relatedTarget)) hide(); });
   document.addEventListener("focusout", hide);
   document.addEventListener("pointerdown", hide);
+  // Escape dismisses the tooltip but stays in the event path, so a focused
+  // text dialog or the editor's own Escape handling still receive the key.
   document.addEventListener("keydown", event => {
-    if (event.key === "Escape" && !tooltip.hidden) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    hide();
+    if (event.key === "Escape") hide();
   }, true);
   document.addEventListener("scroll", hide, true);
   window.addEventListener("resize", hide);

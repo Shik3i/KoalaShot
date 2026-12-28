@@ -43,6 +43,11 @@ export function reducePoints(points, minimumDistance = 1.25, maximumPoints = 200
   const last = points.at(-1);
   if (distanceSquared(last, reduced.at(-1)) > 0) {
     reduced.push({ x: last.x, y: last.y });
+  } else if (reduced.length === 1) {
+    // Every intermediate point collapsed onto the start and the gesture ended
+    // there again; keep the last distinct point so a stroke always has two.
+    const distinct = points.slice(1).reverse().find((point) => distanceSquared(point, reduced[0]) > 0);
+    if (distinct) reduced.push({ x: distinct.x, y: distinct.y });
   }
   if (reduced.length <= maximumPoints) {
     return reduced;

@@ -111,3 +111,13 @@ test("document history also bounds retained state by bytes", () => {
   assert.equal(history.past.length, 1);
 });
 
+
+
+test("reducePoints never collapses a multi-point gesture to a single point", () => {
+  const collapsed = reducePoints([{ x: 100, y: 100 }, { x: 100.4, y: 100.2 }, { x: 100, y: 100 }]);
+  assert.equal(collapsed.length, 2);
+  assert.notDeepEqual(collapsed[0], collapsed[1]);
+  const stroke = createAnnotation("pen", { points: collapsed }, { color: "#287a4a", strokeWidth: 4 });
+  assert.equal(stroke.type, "pen");
+  assert.ok(stroke.points.length >= 2);
+});

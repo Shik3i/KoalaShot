@@ -68,7 +68,8 @@ export async function runUsabilityRegressions(browser, fixture, output) {
   await browser.wait(popup, "document.querySelector('#status').textContent.includes('No scrollable internal area') && document.body.dataset.phase === 'idle'");
   assert.equal(await evaluate(popup, "document.querySelector('#capture-visible-button').hidden"), false);
   await click(popup, "capture-visible-button"); await saved();
-  assert.equal(await evaluate(popup, "document.querySelector('#capture-target').value"), "visible");
+  assert.equal(await evaluate(popup, "document.querySelector('#capture-target').value"), "internal", "a one-off visible fallback must not rewrite the saved capture area");
+  assert.equal(await evaluate(popup, "(async()=> (await chrome.storage.local.get('captureTarget')).captureTarget)()"), "internal");
   assert.equal(await evaluate(fixture, "scrollY"), 600);
 
   await evaluate(popup, "globalThis.originalCreate=chrome.tabs.create;chrome.tabs.create=()=>{throw new Error('Injected editor launch failure')}");

@@ -18,7 +18,11 @@ const checks = [
   ["source and archive validation", "npm", ["run", "validate"]],
   ["release asset verification", process.execPath, ["scripts/run-python.cjs", "scripts/release_assets.py", "dist", version, "--write"]],
   ["archive validator negative tests", "npm", ["run", "test:archives"]],
-  ["AMO validation (Firefox)", "npx", ["--yes", "addons-linter@10.10.0", "--warnings-as-errors", `dist/koalashot-firefox-${version}.zip`]],
+  // addons-linter comes from a small, integrity-pinned lockfile of its own
+  // (tools/amo-linter) so it is not fetched from the registry unpinned at test
+  // time, while its dev-only dependency tree stays out of the root npm audit.
+  ["AMO linter toolchain install", "npm", ["ci", "--prefix", "tools/amo-linter", "--no-audit", "--no-fund"]],
+  ["AMO validation (Firefox)", process.execPath, [path.join(repoRoot, "tools", "amo-linter", "node_modules", "addons-linter", "bin", "addons-linter"), "--warnings-as-errors", `dist/koalashot-firefox-${version}.zip`]],
 ];
 
 function runCheck([label, command, args]) {

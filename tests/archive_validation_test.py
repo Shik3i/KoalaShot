@@ -137,5 +137,62 @@ class ManifestPolicy(unittest.TestCase):
                 validate_payload_names([name])
 
 
+
+class SourcePolicy(unittest.TestCase):
+    """DOM-sink, inline-handler and required-module gates on temporary source copies."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="koalashot-policy-test-")
+        root = Path(self.temp.name)
+        shutil.copytree(validator.EXTENSION, root / "extension")
+        shutil.copytree(validator.LANDING, root / "landing")
+        self.original = (validator.EXTENSION, validator.LANDING)
+        validator.EXTENSION = root / "extension"
+        validator.LANDING = root / "landing"
+
+    def tearDown(self):
+        validator.EXTENSION, validator.LANDING = self.original
+        self.temp.cleanup()
+
+    def test_dom_sink_rejected(self):
+        target = validator.EXTENSION / "common" / "ui.js"
+        target.write_text(target.read_text(encoding="utf-8") + '\nnode.innerHTML = "<b>x</b>";\n', encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "DOM sink"):
+            validator.validate_source_policy()
+
+    def test_document_write_and_srcdoc_rejected(self):
+        for snippet, label in [("document.write(\"x\");", "document.write"), ("frame.srcdoc = html;", "srcdoc")]:
+            with self.subTest(label=label):
+                self.tearDown(); self.setUp()
+                target = validator.EXTENSION / "common" / "ui.js"
+                target.write_text(target.read_text(encoding="utf-8") + "\n" + snippet + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(SystemExit, "DOM sink"):
+                    validator.validate_source_policy()
+
+    def test_inline_handler_rejected(self):
+        target = validator.EXTENSION / "popup" / "popup.html"
+        html = target.read_text(encoding="utf-8").replace('<main class="popup-shell">', '<main class="popup-shell" onclick="stealAll()">', 1)
+        target.write_text(html, encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "inline event handler"):
+            validator.validate_source_policy()
+
+    def test_remote_landing_asset_still_rejected(self):
+        target = validator.LANDING / "index.html"
+        html = target.read_text(encoding="utf-8").replace("</head>", '<script src="https://cdn.example.test/x.js"></script></head>', 1)
+        target.write_text(html, encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "remote landing-page asset"):
+            validator.validate_source_policy()
+
+    def test_missing_shared_runtime_module_rejected(self):
+        (validator.EXTENSION / "common" / "ui.js").unlink()
+        with self.assertRaisesRegex(SystemExit, "required files missing"):
+            validator.validate_required_files()
+
+    def test_missing_landing_route_rejected(self):
+        (validator.LANDING / "help" / "index.html").unlink()
+        with self.assertRaisesRegex(SystemExit, "required files missing"):
+            validator.validate_required_files()
+
+
 if __name__ == "__main__":
     unittest.main()

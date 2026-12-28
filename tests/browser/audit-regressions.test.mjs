@@ -87,6 +87,57 @@ try {
   })()`);
   assert.equal(results.internalCandidate,'resolved');
 
+  // Strict page style-src: capture styles are applied through constructable
+  // style sheets, so the capture must still succeed. Uses its own page because
+  // a meta CSP stays active for the document even after the element is removed.
+  const cspPage = await browser.open(`${base}/tests/fixtures/basic-long-page.html`, false);
+  await browser.setViewport(cspPage, 1200, 800, 1);
+  await browser.activate(cspPage);
+  await browser.evaluate(cspPage, `(() => {
+    document.head.innerHTML='<title>CSP style fixture</title><meta http-equiv="Content-Security-Policy" content="style-src \\'self\\'">';
+    document.body.style.cssText='margin:0';
+    document.body.innerHTML='<div id="csp-tall">CSP content</div>';
+    document.querySelector('#csp-tall').style.height='2400px';
+    document.querySelector('#csp-tall').style.background='linear-gradient(red,blue)';
+    window.scrollTo(0,0);
+  })()`);
+  results.cspStyle = await browser.evaluate(popup, `(async()=>{
+    const {captureScreenshot}=await import('./capture-controller.js');
+    const result=await captureScreenshot({target:'page'});
+    return {width:result.width,height:result.height};
+  })()`);
+  assert.ok(results.cspStyle.height > 0 && results.cspStyle.width > 0, JSON.stringify(results.cspStyle));
+  await browser.close(cspPage);
+
+  // Growth observed at the final section must only add the new sections.
+  const growthPage = await browser.open(`${base}/tests/fixtures/basic-long-page.html`, false);
+  await browser.setViewport(growthPage, 1200, 800, 1);
+  await browser.activate(growthPage);
+  await browser.evaluate(growthPage, `(() => {
+    document.head.innerHTML='<title>Growth once fixture</title>';
+    document.body.style.cssText='margin:0';
+    document.body.innerHTML='<div id="growth-root">Growth</div>';
+    const growthRoot=document.querySelector('#growth-root');
+    growthRoot.style.height='2400px';
+    growthRoot.style.background='linear-gradient(red,blue)';
+    window.scrollTo(0,0);
+    globalThis.growthDone=false;
+    window.addEventListener('scroll',()=>{
+      if (!globalThis.growthDone && window.scrollY>=1600){globalThis.growthDone=true;const d=document.createElement('div');d.style.height='600px';d.style.background='linear-gradient(blue,green)';document.body.appendChild(d);}
+    },{passive:true});
+  })()`);
+  results.growthOnce = await browser.evaluate(popup, `(async()=>{
+    const {captureScreenshot}=await import('./capture-controller.js');
+    const original=chrome.tabs.captureVisibleTab;let calls=0;
+    chrome.tabs.captureVisibleTab=function(win,opts,cb){calls++;return original.call(chrome.tabs,win,opts,cb)};
+    try{const result=await captureScreenshot({target:'page'});return {calls,width:result.width,height:result.height,warning:result.warning}}
+    finally{chrome.tabs.captureVisibleTab=original}
+  })()`);
+  assert.equal(results.growthOnce.height, 3000, JSON.stringify(results.growthOnce));
+  assert.equal(results.growthOnce.calls, 4, JSON.stringify(results.growthOnce));
+  await browser.close(growthPage);
+  await browser.activate(fixture);
+
   results.effectOverRedaction = await browser.evaluate(popup, `(async () => {
     const {renderEditorResultBlob} = await import('../editor/editor-export.js');
     const canvas=document.createElement('canvas');canvas.width=100;canvas.height=100;

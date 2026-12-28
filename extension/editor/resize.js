@@ -1,4 +1,5 @@
 import { cloneAnnotation, validateAnnotation } from "./annotation-model.js";
+import { t } from "../common/i18n.js";
 
 export function resizeHandles(annotation) {
   if (!annotation || !["rectangle", "ellipse", "redact", "pixelate", "blur"].includes(annotation.type)) return [];
@@ -8,7 +9,7 @@ export function resizeHandles(annotation) {
 }
 
 export function resizeAnnotation(annotation, handle, point) {
-  if (!resizeHandles(annotation).some(item => item.name === handle) || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error("Invalid annotation resize.");
+  if (!resizeHandles(annotation).some(item => item.name === handle) || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) throw new Error(t("ui_invalid_annotation_resize"));
   const anchorX = handle.endsWith("w") ? annotation.x + annotation.width : annotation.x;
   const anchorY = handle.startsWith("n") ? annotation.y + annotation.height : annotation.y;
   const x = handle.endsWith("w") ? Math.min(point.x, anchorX - 2) : Math.max(point.x, anchorX + 2);

@@ -27,7 +27,7 @@ import {
 } from "./geometry.js";
 import { DocumentHistory } from "./history.js";
 import { resizeHandles, resizeAnnotation } from "./resize.js";
-import { renderEditorResultBlob, drawEditorAnnotations, clearEffectCache } from "./editor-export.js";
+import { renderEditorResultBlob, drawEditorAnnotations, clearEffectCache, normalizeCropToImage } from "./editor-export.js";
 
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
@@ -152,9 +152,16 @@ function hostnameFromUrl(sourceUrl) {
 }
 
 function formatMetadata(record, crop = null) {
-  const width = crop ? Math.round(crop.width) : record.width;
-  const height = crop ? Math.round(crop.height) : record.height;
-  return t(crop ? "ui_editor_crop_metadata" : "ui_editor_metadata", { width, height });
+  if (crop) {
+    try {
+      const normalized = normalizeCropToImage(crop, record.width, record.height);
+      return t("ui_editor_crop_metadata", { width: normalized.width, height: normalized.height });
+    } catch {
+      // Fall through to the rounded raw values for a degenerate selection.
+    }
+    return t("ui_editor_crop_metadata", { width: Math.round(crop.width), height: Math.round(crop.height) });
+  }
+  return t("ui_editor_metadata", { width: record.width, height: record.height });
 }
 
 function currentAnnotations() {
@@ -406,26 +413,40 @@ function getImagePoint(event) {
 
 function getViewportImageBounds() {
   const imageRect = getStageImageRect();
-  const overlayRect = overlay.getBoundingClientRect();
+  const wrapRect = stageWrap.getBoundingClientRect();
+  const left = Math.max(imageRect.left, wrapRect.left);
+  const top = Math.max(imageRect.top, wrapRect.top);
+  const right = Math.min(imageRect.right, wrapRect.right);
+  const bottom = Math.min(imageRect.bottom, wrapRect.bottom);
   return {
-    x: Math.max(0, (overlayRect.left - imageRect.left) / zoom),
-    y: Math.max(0, (overlayRect.top - imageRect.top) / zoom),
-    width: overlayRect.width / zoom,
-    height: overlayRect.height / zoom,
+    x: Math.max(0, (left - imageRect.left) / zoom),
+    y: Math.max(0, (top - imageRect.top) / zoom),
+    width: Math.max(0, right - left) / zoom,
+    height: Math.max(0, bottom - top) / zoom,
   };
 }
 
-function resizeOverlay() {
+// The overlay covers exactly the scaled screenshot, not the whole stage. Page
+// padding and the stage scrollbars stay clickable and cannot receive stray
+// annotations that an export would clip away.
+function layoutOverlay() {
   if (stageWrap.hidden) {
     return;
   }
-  devicePixelRatioValue = globalThis.devicePixelRatio || 1;
-  const width = Math.max(1, stageWrap.clientWidth);
-  const height = Math.max(1, stageWrap.clientHeight);
-  overlay.width = Math.round(width * devicePixelRatioValue);
-  overlay.height = Math.round(height * devicePixelRatioValue);
-  overlay.style.width = `${width}px`;
-  overlay.style.height = `${height}px`;
+  const imageRect = getStageImageRect();
+  const wrapRect = stageWrap.getBoundingClientRect();
+  overlay.style.left = `${imageRect.left - wrapRect.left}px`;
+  overlay.style.top = `${imageRect.top - wrapRect.top}px`;
+  overlay.style.width = `${Math.max(1, imageRect.width)}px`;
+  overlay.style.height = `${Math.max(1, imageRect.height)}px`;
+  const ratio = globalThis.devicePixelRatio || 1;
+  const pixelWidth = Math.max(1, Math.round(imageRect.width * ratio));
+  const pixelHeight = Math.max(1, Math.round(imageRect.height * ratio));
+  if (overlay.width !== pixelWidth || overlay.height !== pixelHeight || devicePixelRatioValue !== ratio) {
+    devicePixelRatioValue = ratio;
+    overlay.width = pixelWidth;
+    overlay.height = pixelHeight;
+  }
   drawOverlay();
 }
 
@@ -502,8 +523,7 @@ function updateStageSize() {
   image.width = width;
   image.height = height;
   window.requestAnimationFrame(() => {
-    resizeOverlay();
-    drawOverlay();
+    layoutOverlay();
   });
 }
 
@@ -564,6 +584,22 @@ function createMarker(point) {
   drawOverlay();
 }
 
+function capturePointer(pointerId) {
+  try {
+    overlay.setPointerCapture?.(pointerId);
+  } catch {
+    // Synthetic or already-ended pointers cannot be captured; the gesture still works.
+  }
+}
+
+function releasePointer(pointerId) {
+  try {
+    overlay.releasePointerCapture?.(pointerId);
+  } catch {
+    // Release may fail when the capture was never established.
+  }
+}
+
 function startPan(event) {
   pointerOperation = {
     kind: "pan",
@@ -573,7 +609,7 @@ function startPan(event) {
     scrollLeft: stageScroll.scrollLeft,
     scrollTop: stageScroll.scrollTop,
   };
-  overlay.setPointerCapture?.(event.pointerId);
+  capturePointer(event.pointerId);
 }
 
 function startDrawing(event) {
@@ -590,7 +626,7 @@ function startDrawing(event) {
   if (activeTool === "crop") {
     pointerOperation = { kind: "crop", pointerId: event.pointerId, start };
     transientCrop = null;
-    overlay.setPointerCapture?.(event.pointerId);
+    capturePointer(event.pointerId);
     return;
   }
   pointerOperation = { kind: "draw", pointerId: event.pointerId, start, points: [start], before: null };
@@ -598,7 +634,7 @@ function startDrawing(event) {
     pointerOperation.points = [start];
     transientAnnotation = null;
   }
-  overlay.setPointerCapture?.(event.pointerId);
+  capturePointer(event.pointerId);
   drawOverlay();
 }
 
@@ -608,7 +644,7 @@ function startSelection(event) {
   const handle = resizeHandles(selected).find(item => Math.hypot(item.x - point.x, item.y - point.y) <= 9 / zoom);
   if (handle) {
     pointerOperation = { kind: "resize", handle: handle.name, pointerId: event.pointerId, before: cloneAnnotation(selected) };
-    overlay.setPointerCapture?.(event.pointerId); return;
+    capturePointer(event.pointerId); return;
   }
   const annotations = currentAnnotations();
   const hit = [...annotations].reverse().find((annotation) => hitTestAnnotation(annotation, point, 10 / zoom));
@@ -617,7 +653,7 @@ function startSelection(event) {
   updateContextControls();
   if (hit) {
     pointerOperation = { kind: "move", pointerId: event.pointerId, start: point, before: cloneAnnotation(hit), current: cloneAnnotation(hit) };
-    overlay.setPointerCapture?.(event.pointerId);
+    capturePointer(event.pointerId);
   }
   drawOverlay();
 }
@@ -640,6 +676,11 @@ function selectRelativeAnnotation(direction) {
 
 function pointerDown(event) {
   if (!capture || draftConflict || discardInProgress) return;
+  if (pointerOperation || event.isPrimary === false) {
+    // One gesture at a time: a second finger or pen must not replace the
+    // pointer that is currently drawing, moving, resizing, or panning.
+    return;
+  }
   if (event.button !== 0 && event.pointerType === "mouse") {
     return;
   }
@@ -673,11 +714,14 @@ function pointerMove(event) {
   } else if (pointerOperation.kind === "draw") {
     if (activeTool === "pen" || activeTool === "highlighter") {
       pointerOperation.points.push(point);
-      transientAnnotation = createAnnotation(activeTool, { points: reducePoints(pointerOperation.points) }, {
-        color: annotationColor,
-        strokeWidth,
-        opacity: 0.38,
-      });
+      const points = reducePoints(pointerOperation.points);
+      transientAnnotation = points.length >= 2
+        ? createAnnotation(activeTool, { points }, {
+          color: annotationColor,
+          strokeWidth,
+          opacity: 0.38,
+        })
+        : null;
     } else {
       transientAnnotation = createCurrentAnnotation(pointerOperation.start, point);
     }
@@ -689,7 +733,7 @@ function pointerUp(event) {
   if (!pointerOperation || pointerOperation.pointerId !== event.pointerId) {
     return;
   }
-  overlay.releasePointerCapture?.(event.pointerId);
+  releasePointer(event.pointerId);
   if (["move", "resize"].includes(pointerOperation.kind) && transientAnnotation) {
     history.apply(pointerOperation.kind === "resize" ? t("ui_resize_annotation") : t("ui_move_annotation"), documentState(currentAnnotations().map((annotation) => annotation.id === selectedId ? transientAnnotation : annotation)));
   } else if (pointerOperation.kind === "draw" && transientAnnotation) {
@@ -718,7 +762,7 @@ function pointerCancel(event) {
   if (!pointerOperation || pointerOperation.pointerId !== event.pointerId) {
     return;
   }
-  overlay.releasePointerCapture?.(event.pointerId);
+  releasePointer(event.pointerId);
   pointerOperation = null;
   transientAnnotation = null;
   transientCrop = null;
@@ -726,6 +770,8 @@ function pointerCancel(event) {
 }
 
 function deleteSelected() {
+  // An open text edit must not linger and reappear on the next export.
+  if (textOperation) cancelText();
   if (!selectedId) {
     return;
   }
@@ -739,6 +785,9 @@ function deleteSelected() {
 }
 
 function clearAnnotations() {
+  // Clear all is destructive: discard unfinished text, crop, or drawing state
+  // instead of letting a pending edit come back on export.
+  if (hasPendingEdits()) discardPendingEdits();
   if (currentAnnotations().length === 0) {
     return;
   }
@@ -1113,10 +1162,24 @@ function moveSelectedWithKeyboard(key, largeStep) {
   return true;
 }
 
+// Sliders, colour pickers, and checkboxes are not text entry: keyboard shortcuts
+// and Escape must keep working after they were used.
+function isTextEntry(target) {
+  if (target instanceof HTMLTextAreaElement) return true;
+  if (target?.isContentEditable) return true;
+  if (target instanceof HTMLInputElement) {
+    return !["range", "color", "checkbox", "radio", "button", "submit", "reset", "file", "image"].includes(target.type);
+  }
+  return false;
+}
+
 function handleKeyboard(event) {
   const target = event.target;
-  const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
+  const typing = isTextEntry(target);
   if (event.key === "Escape") {
+    // Foreign inputs keep their own Escape behaviour; the text dialog closes
+    // itself through its textarea handler before this listener.
+    if (typing) return;
     discardPendingEdits(); selectedId = "";
     updateHistoryButtons(); updateContextControls(); drawOverlay();
     return;
@@ -1140,7 +1203,7 @@ function handleKeyboard(event) {
     event.preventDefault();
     return;
   }
-  if (event.code === "Space") {
+  if (event.code === "Space" && !(target instanceof HTMLInputElement)) {
     event.preventDefault();
     temporaryPan = true;
     return;
@@ -1266,7 +1329,7 @@ overlay.addEventListener("wheel", (event) => {
   stageScroll.scrollBy({ left: event.deltaX, top: event.deltaY, behavior: "auto" });
   event.preventDefault();
 }, { passive: false });
-stageScroll.addEventListener("scroll", drawOverlay, { passive: true });
+stageScroll.addEventListener("scroll", layoutOverlay, { passive: true });
 stageScroll.addEventListener("wheel", (event) => {
   if (event.ctrlKey || event.metaKey) {
     event.preventDefault();
@@ -1279,7 +1342,7 @@ window.addEventListener("keyup", (event) => {
     finishTemporaryPan();
   }
 });
-window.addEventListener("resize", () => { if (fitMode) fitToWidth(); resizeOverlay(); });
+window.addEventListener("resize", () => { if (fitMode) fitToWidth(); layoutOverlay(); });
 window.addEventListener("blur", finishTemporaryPan);
 window.addEventListener("pagehide", () => {
   unsubscribeDeletion();
@@ -1392,7 +1455,12 @@ async function requireCurrentCapture() {
 
 void (async () => {
   try {
-    await pruneExpiredCaptures();
+    try {
+      await pruneExpiredCaptures();
+    } catch {
+      // A transient IndexedDB error while pruning must not lock the user out of
+      // a readable, unexpired capture.
+    }
     if (!captureId) {
       showError(t("ui_no_temporary_capture_was_specified"));
       return;
@@ -1447,7 +1515,7 @@ void (async () => {
     discardButton.disabled = false;
     updateHistoryButtons();
     updateContextControls();
-    resizeOverlay();
+    layoutOverlay();
     fitToWidth();
     draftStatus.textContent = t("ui_draft_saved_locally");
     if (journalConflict) showDraftConflict();

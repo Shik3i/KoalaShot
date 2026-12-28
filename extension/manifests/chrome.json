@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
   "short_name": "KoalaShot",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
   "incognito": "not_allowed",
@@ -26,6 +26,6 @@
     "128": "icons/icon-128.png"
   },
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; frame-src 'none'; base-uri 'none'"
   }
 }

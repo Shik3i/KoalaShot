@@ -34,6 +34,7 @@ export async function runWorkflowRegressions(browser, fixture, existingPopup, ou
   await browser.wait(popup, "document.querySelector('#status').textContent.includes('Injected clipboard failure')");
   await waitIdle(popup);
   assert.equal(await countEditors(popup), editorCount);
+  assert.equal(await evaluate(popup, "document.activeElement.id"), "edit-result-button", "focus moves to the result action group");
   results.copyFailure = await evaluate(popup, "document.querySelector('#status').textContent");
   assert.match(results.copyFailure, /Copy failed/);
   assert.equal(await evaluate(popup, "document.querySelector('#cancel-button').hidden"), true);
@@ -42,7 +43,10 @@ export async function runWorkflowRegressions(browser, fixture, existingPopup, ou
   await browser.wait(popup, "document.querySelector('#status').textContent === 'Full-page screenshot copied.'");
   await waitIdle(popup);
   assert.equal(await countEditors(popup), editorCount);
-  await click(popup, "capture-again-button"); await click(popup, "save-button"); await waitIdle(popup);
+  await click(popup, "capture-again-button");
+  assert.equal(await evaluate(popup, "document.activeElement.id"), "edit-button");
+  assert.equal(await evaluate(popup, "document.querySelector('#result-card').hidden && !document.querySelector('#capture-actions').hidden"), true, "start actions and result are never shown together");
+  await click(popup, "save-button"); await waitIdle(popup);
   assert.equal(await countEditors(popup), editorCount);
   results.popupResult = await layout(popup);
   assert.ok(results.popupResult.footerBottom <= 600, JSON.stringify(results.popupResult));
@@ -146,6 +150,56 @@ export async function runWorkflowRegressions(browser, fixture, existingPopup, ou
     await browser.captureScreenshot(editor, join(output, `editor-${width}.png`));
   }
   console.log("workflow: pending edits, tool semantics, keyboard, controls and layouts passed");
+
+  // Escape ownership: a foreign input keeps pending crops; one Escape closes the text dialog.
+  await browser.setViewport(editor, 1280, 900, 1);
+  await click(editor, "clear-button"); await saved(editor);
+  await evaluate(editor, "document.querySelector('[data-tool=crop]').click()");
+  await browser.draw(editor, "crop", [100, 100], [500, 400]);
+  assert.equal(await evaluate(editor, "document.querySelector('#apply-crop-button').disabled"), false);
+  await evaluate(editor, "const f=document.querySelector('#export-filename');f.focus();f.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  assert.equal(await evaluate(editor, "document.querySelector('#apply-crop-button').disabled"), false, "Escape in a foreign input keeps the pending crop");
+  await evaluate(editor, "document.querySelector('#discard-pending-button').click()");
+  await evaluate(editor, "document.querySelector('[data-tool=text]').click()");
+  await browser.draw(editor, "text", [300, 300], [300, 300]);
+  await evaluate(editor, "document.querySelector('#text-input').value='Escaped text'");
+  await evaluate(editor, "document.querySelector('#text-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  assert.equal(await evaluate(editor, "document.querySelector('#text-editor').hidden"), true, "one Escape closes the text dialog");
+  assert.equal(await evaluate(editor, "document.querySelector('#control-tooltip').hidden"), true);
+  await saved(editor);
+
+  // The overlay only covers the screenshot: padding clicks cannot create clipped annotations.
+  await evaluate(editor, "document.querySelector('[data-tool=rectangle]').click()");
+  const countBefore = await evaluate(editor, "document.querySelector('#annotation-list').options.length");
+  results.overlayBounds = await evaluate(editor, `(() => {
+    const wrap=document.querySelector('#stage-wrap').getBoundingClientRect(), canvas=document.querySelector('#interaction-canvas');
+    const x=wrap.left+4, y=wrap.top+4, el=document.elementFromPoint(x,y);
+    if (!el || el === canvas) return {hit:true};
+    el.dispatchEvent(new PointerEvent('pointerdown',{clientX:x,clientY:y,bubbles:true,button:0,pointerId:3,pointerType:'mouse',isPrimary:true}));
+    el.dispatchEvent(new PointerEvent('pointerup',{clientX:x+80,clientY:y+80,bubbles:true,button:0,pointerId:3,pointerType:'mouse',isPrimary:true}));
+    return {hit:false,tag:el.id||el.className};
+  })()`);
+  assert.equal(results.overlayBounds.hit, false);
+  assert.equal(await evaluate(editor, "document.querySelector('#annotation-list').options.length"), countBefore, "no annotation starts outside the screenshot");
+  await saved(editor);
+
+  // A second pointer does not replace the gesture that is already drawing.
+  await evaluate(editor, "document.querySelector('[data-tool=pen]').click()");
+  await evaluate(editor, `(() => {
+    const canvas=document.querySelector('#interaction-canvas'),img=document.querySelector('#capture-image'),rect=img.getBoundingClientRect(),scale=rect.width/img.naturalWidth;
+    const p=(x,y,id,primary)=>({clientX:rect.left+x*scale,clientY:rect.top+y*scale,bubbles:true,button:0,pointerId:id,pointerType:'touch',isPrimary:primary});
+    canvas.dispatchEvent(new PointerEvent('pointerdown',p(100,100,11,true)));
+    canvas.dispatchEvent(new PointerEvent('pointermove',p(160,120,11,true)));
+    canvas.dispatchEvent(new PointerEvent('pointerdown',p(600,600,12,false)));
+    canvas.dispatchEvent(new PointerEvent('pointermove',p(660,640,12,false)));
+    canvas.dispatchEvent(new PointerEvent('pointerup',p(660,640,12,false)));
+    canvas.dispatchEvent(new PointerEvent('pointermove',p(220,140,11,true)));
+    canvas.dispatchEvent(new PointerEvent('pointerup',p(220,140,11,true)));
+  })()`);
+  await saved(editor);
+  results.secondPointer = await evaluate(editor, `(async()=>{const {getCapture}=await import('../common/capture-store.js');const a=(await getCapture(new URLSearchParams(location.search).get('capture'))).annotations;const last=a.at(-1);return {type:last.type,first:last.points?.[0],count:a.length};})()`);
+  assert.equal(results.secondPointer.type, "pen");
+  assert.ok(Math.abs(results.secondPointer.first.x - 100) < 3 && Math.abs(results.secondPointer.first.y - 100) < 3, JSON.stringify(results.secondPointer));
 
   const second = await browser.open(editorUrl, false);
   await browser.wait(second, "!document.querySelector('#save-button').disabled");

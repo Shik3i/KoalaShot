@@ -2,7 +2,16 @@
 
 All notable user-visible changes are documented here. KoalaShot uses semantic versioning.
 
-## [Unreleased]
+## [0.6.4] - 2026-12-28
+
+- Keep the captured page layout stable: the scrollbar gutter is now measured before scrollbars are hidden, and clipped layouts (`html, body { overflow: hidden }`) or a body that scrolls itself no longer fail with "scroll-stalled". Unrelated scrolling elements (carousels, chat panes, code fields) no longer cancel a capture that is already in progress.
+- Allocate the stitch canvas at the height the page actually needs and grow it only when the page grows, so pages near the memory limit can be captured instead of being rejected up front. Late page growth only captures the new sections instead of repeating earlier ones.
+- The visible-area retry buttons no longer change the saved Capture area, "Capture again" shows one action group at a time, and keyboard focus moves to the result actions after a capture.
+- Editor: Clear all and Delete discard an unfinished text edit instead of letting it reappear in the next export; shortcuts keep working after using a slider or colour input; Escape in the filename field leaves pending crop and selection alone; crop size readouts match the exported PNG; the drawing overlay covers only the screenshot, so scrollbars stay usable and clicks beside the image no longer create invisible annotations; a second finger or pen no longer interrupts the active gesture; a failed draft cleanup no longer prevents opening a readable capture.
+- Tooltips no longer swallow the first Escape in the text dialog. Hard-coded English error messages moved to the message catalog.
+- Hardened the extension content security policy (default-src, connect-src, style-src, img-src, frame-src, base-uri). The source gate now rejects DOM sinks (innerHTML, insertAdjacentHTML, document.write, srcdoc) and inline event handlers, and requires every runtime module.
+- AMO validation runs through a pinned addons-linter toolchain with its own lockfile (`tools/amo-linter`). Release builds use the same Node 22 as CI, Python 3.13 is pinned, and CodeQL also analyses the Python build scripts.
+- Accessibility checks now cover contrast of text, muted, accent and danger colours on every surface in both themes, accessible names for all controls, heading structure and live status regions; keyboard focus after capture is verified in the browser regression suite.
 
 ## [0.6.2] - 2026-09-10
 

@@ -10,7 +10,22 @@
   const WATCHDOG_TIMEOUT_MS = 30_000;
   const PAINT_SETTLE_MS = 120;
   let activeSession = null;
-  const markFrameChange = () => { if (activeSession) activeSession.frameRevision++; };
+  // Only scrolls of the captured root invalidate a frame. Unrelated scrollable
+  // elements on the page (carousels, chat panes, code fields) must not abort a
+  // capture whose pixels are unchanged.
+  const markFrameChange = (event) => {
+    const session = activeSession;
+    if (!session) return;
+    if (event.type === "scroll") {
+      const target = event.target;
+      if (session.targetElement) {
+        if (target !== session.targetElement) return;
+      } else if (target !== document && target !== document.documentElement && target !== document.body) {
+        return;
+      }
+    }
+    session.frameRevision++;
+  };
   document.addEventListener("scroll", markFrameChange, { capture: true, passive: true });
   window.addEventListener("resize", markFrameChange, { passive: true });
 
@@ -70,18 +85,33 @@
       && typeof message.isFinal === "boolean";
   }
 
+  // The viewport scrolls when the root's overflow (or, if that is visible, the
+  // body's propagated overflow) allows it. Layouts that clip the viewport
+  // (`html,body{overflow:hidden}`) must not be treated as a long document.
+  function documentCanScroll() {
+    const root = document.documentElement;
+    const body = document.body;
+    if (!root) return false;
+    const rootOverflowY = getComputedStyle(root).overflowY;
+    const bodyOverflowY = body ? getComputedStyle(body).overflowY : "visible";
+    const viewportOverflowY = rootOverflowY === "visible" ? bodyOverflowY : rootOverflowY;
+    if (viewportOverflowY === "hidden" || viewportOverflowY === "clip") {
+      return false;
+    }
+    const scroller = document.scrollingElement || root;
+    return (scroller.scrollHeight || 0) > window.innerHeight + 1;
+  }
+
   function measurePage() {
     const root = document.documentElement;
     const body = document.body;
-    const heights = [
-      root?.scrollHeight || 0,
-      root?.offsetHeight || 0,
-      root?.clientHeight || 0,
-      body?.scrollHeight || 0,
-      body?.offsetHeight || 0,
-      body?.clientHeight || 0,
-      window.innerHeight || 0,
-    ];
+    const canScrollDocument = documentCanScroll();
+    const scroller = document.scrollingElement || root;
+    // Only the reachable document height counts. A clipped body (overflow:hidden)
+    // can report a tall scrollHeight while the viewport cannot move at all.
+    const documentHeight = canScrollDocument
+      ? Math.max(window.innerHeight, scroller?.scrollHeight || 0)
+      : Math.max(window.innerHeight || 0, 0);
     const widths = [
       root?.scrollWidth || 0,
       root?.offsetWidth || 0,
@@ -90,17 +120,19 @@
       window.innerWidth || 0,
     ];
     return {
-      documentHeight: Math.max(...heights),
+      documentHeight,
       documentWidth: Math.max(...widths),
       viewportHeight: window.innerHeight,
       viewportWidth: window.innerWidth,
       scrollX: window.scrollX,
       scrollY: window.scrollY,
+      canScrollDocument,
     };
   }
 
   function findInternalScrollArea(measurement) {
-    const elements = document.querySelectorAll("body *");
+    // The body itself can be the scroll container (`html{overflow:hidden} body{overflow:auto}`).
+    const elements = document.body ? [document.body, ...document.body.querySelectorAll("*")] : [];
     let best = null;
     let bestScore = 0;
     for (const element of elements) {
@@ -254,27 +286,43 @@
   function applySectionVisibility(session, sectionIndex, isFinal) {
     for (const item of session.positionedElements) {
       if (item.kind === "sticky") continue;
-      const hidden = item.kind === "fixed-top" || item.kind === "sticky-top"
+      const hidden = item.kind === "fixed-top"
         ? sectionIndex > 0
-        : item.kind === "fixed-bottom" || item.kind === "sticky-bottom"
+        : item.kind === "fixed-bottom"
           ? !isFinal
           : sectionIndex > 0;
       setVisibility(item, !hidden);
     }
   }
 
+  const CAPTURE_STYLE_TEXT = [
+    "html.koalashot-capturing { scrollbar-width: none !important; }",
+    "html.koalashot-capturing::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }",
+    "html.koalashot-capturing [data-koalashot-capture-target] { scrollbar-width: none !important; }",
+    "html.koalashot-capturing [data-koalashot-capture-target]::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }",
+    "html.koalashot-capturing, html.koalashot-capturing * { scroll-behavior: auto !important; }",
+    "html.koalashot-capturing, html.koalashot-capturing * { scroll-snap-type: none !important; overflow-anchor: none !important; }",
+    "html.koalashot-capturing *, html.koalashot-capturing *::before, html.koalashot-capturing *::after { animation-play-state: paused !important; transition: none !important; caret-color: transparent !important; }",
+  ].join("\n");
+
+  // Constructable style sheets bypass a page's `<style>` restrictions (CSP
+  // `style-src`). Fall back to a <style> element only where unsupported.
   function createCaptureStyles() {
+    try {
+      const Sheet = globalThis.CSSStyleSheet;
+      if (typeof Sheet === "function" && "adoptedStyleSheets" in document
+        && typeof Sheet.prototype.replaceSync === "function") {
+        const sheet = new Sheet();
+        sheet.replaceSync(CAPTURE_STYLE_TEXT);
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+        return { remove() { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((item) => item !== sheet); } };
+      }
+    } catch {
+      // Fall through to the element-based stylesheet.
+    }
     const style = document.createElement("style");
     style.id = "koalashot-capture-styles";
-    style.textContent = [
-      "html.koalashot-capturing { scrollbar-width: none !important; }",
-      "html.koalashot-capturing::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }",
-      "html.koalashot-capturing [data-koalashot-capture-target] { scrollbar-width: none !important; }",
-      "html.koalashot-capturing [data-koalashot-capture-target]::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }",
-      "html.koalashot-capturing, html.koalashot-capturing * { scroll-behavior: auto !important; }",
-      "html.koalashot-capturing, html.koalashot-capturing * { scroll-snap-type: none !important; overflow-anchor: none !important; }",
-      "html.koalashot-capturing *, html.koalashot-capturing *::before, html.koalashot-capturing *::after { animation-play-state: paused !important; transition: none !important; caret-color: transparent !important; }",
-    ].join("\n");
+    style.textContent = CAPTURE_STYLE_TEXT;
     (document.head || document.documentElement).appendChild(style);
     return style;
   }
@@ -310,8 +358,10 @@
         // Navigation may have made restoring the old position impossible.
       }
     }
-    if (session.styleElement?.isConnected) {
-      session.styleElement.remove();
+    try {
+      session.styleElement?.remove();
+    } catch {
+      // A page that replaced adoptedStyleSheets or removed the node needs no cleanup.
     }
     if (document.documentElement) {
       if (!session.captureClassWasPresent) {
@@ -345,10 +395,21 @@
     }
     const before = measurePage();
     let captureTarget = ["internal", "visible"].includes(message.target) ? message.target : "page";
-    const candidate = captureTarget === "visible" ? null : findInternalScrollArea(before);
-    const internalScrollArea = captureTarget === "internal" ? candidate : null;
-    if (captureTarget === "page" && candidate && before.documentHeight <= before.viewportHeight + 2) {
-      captureTarget = "visible";
+    let internalScrollArea = null;
+    if (captureTarget === "internal") {
+      internalScrollArea = findInternalScrollArea(before);
+    } else if (captureTarget === "page" && !before.canScrollDocument) {
+      // The viewport cannot scroll. A body that is itself the scroll container
+      // is captured as an internal area; a page with only an inner scroll area
+      // keeps the visible-area fallback with its explicit retry action; a
+      // clipped or short page is captured as one visible viewport.
+      const candidate = findInternalScrollArea(before);
+      if (candidate === document.body) {
+        internalScrollArea = candidate;
+        captureTarget = "internal";
+      } else if (candidate) {
+        captureTarget = "visible";
+      }
     }
     if (captureTarget === "internal" && !internalScrollArea) {
       send(port, { ok: false, sessionId: message.sessionId, error: "internal-scroll", message: t("ui_no_scrollable_internal_area_was_found_on_this_page") });
@@ -357,11 +418,17 @@
 
     const root = document.documentElement;
     const body = document.body;
+    // Read the scrollbar gutter before the scrollbar is hidden: afterwards
+    // innerWidth - clientWidth is always 0 and the compensation would be lost.
+    const pageGutter = captureTarget === "page" && root
+      ? Math.max(0, window.innerWidth - root.clientWidth)
+      : 0;
     const session = {
       sessionId: message.sessionId,
       port,
       captureTarget,
       targetElement: internalScrollArea,
+      pageGutter,
       scrollX: captureTarget === "internal" ? internalScrollArea.scrollLeft : before.scrollX,
       scrollY: captureTarget === "internal" ? internalScrollArea.scrollTop : before.scrollY,
       captureClassWasPresent: root?.classList.contains("koalashot-capturing") || false,
@@ -391,12 +458,9 @@
       }
       if (body && captureTarget !== "visible") {
         body.style.setProperty("scroll-behavior", "auto", "important");
-        if (captureTarget === "page") {
-          const gutter = Math.max(0, window.innerWidth - root.clientWidth);
-          if (gutter > 0) {
-            const currentPadding = Number.parseFloat(getComputedStyle(body).paddingRight) || 0;
-            body.style.setProperty("padding-right", `${currentPadding + gutter}px`, "important");
-          }
+        if (captureTarget === "page" && session.pageGutter > 0) {
+          const currentPadding = Number.parseFloat(getComputedStyle(body).paddingRight) || 0;
+          body.style.setProperty("padding-right", `${currentPadding + session.pageGutter}px`, "important");
         }
       }
       if (captureTarget !== "visible") {

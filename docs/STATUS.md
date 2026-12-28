@@ -1,6 +1,6 @@
-# Status — v0.5.4
+# Status — v0.6.4
 
-Updated 2026-09-08. This source version is not a claim of GitHub publication, Chrome Web Store approval, Firefox Add-ons approval, or website deployment.
+Updated 2026-12-28. This source version is not a claim of GitHub publication, Chrome Web Store approval, Firefox Add-ons approval, or website deployment.
 
 ## Implemented
 
